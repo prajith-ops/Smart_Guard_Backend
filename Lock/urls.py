@@ -22,15 +22,17 @@ from .views import *
 
 
 router=routers.DefaultRouter()
-router.register('User',UserViewSet)
-router.register('Lock',LockViewSet)
-router.register('UserLockAccess',UserLockAccessViewSet)
-router.register('SensorData',SensorDataViewSet)
-router.register('Alert',AlertViewSet)
+router.register('user',UserViewSet)
+router.register('lock',LockViewSet)
+router.register('Userlockaccess',UserLockAccessViewSet)
+router.register('sensordata',SensorDataViewSet)
+router.register('alert',AlertViewSet)
 
 urlpatterns = [
     path("admin/", admin.site.urls),
     path('api/',include(router.urls)),
     path('api/login/', LoginView.as_view(), name='login'),
+    path('api/signup/', SignUpView.as_view(), name='signup'),
+    path('api/lock/lockstatusupdate', LockStatusUpdateView.as_view(), name='lockstatusupdate'),
     path('__debug__/',include('debug_toolbar.urls')),
 ]

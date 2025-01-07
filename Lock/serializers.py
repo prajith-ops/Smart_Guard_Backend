@@ -52,3 +52,45 @@ class LoginSerializer(serializers.Serializer):
 
         data['user'] = user
         return data
+    
+    
+class SignUpSerializer(serializers.Serializer):
+    username = serializers.CharField(max_length=255)
+    email = serializers.EmailField()
+    password = serializers.CharField(write_only=True, min_length=8)
+
+    def validate(self, data):
+        # Check if the username is already taken
+        if User.objects.filter(username=data['username']).exists():
+            raise serializers.ValidationError("Username is already taken")
+        
+        # Check if the email is already registered
+        if User.objects.filter(email=data['email']).exists():
+            raise serializers.ValidationError("Email is already registered")
+        
+        # Check for password strength, if needed
+        # e.g., length, complexity, etc.
+
+        return data
+
+    def create(self, validated_data):
+        # Create a new user and hash the password
+        user = User.objects.create_user(
+            username=validated_data['username'],
+            email=validated_data['email'],
+            password=validated_data['password']
+        )
+        return user
+    
+
+class LockStatusUpdateSerializer(serializers.ModelSerializer):
+    status = serializers.ChoiceField(choices=Lock.status_choices)
+
+    class Meta:
+        model = Lock
+        fields = ['id', 'status']
+
+    def update(self, instance, validated_data):
+        instance.status = validated_data.get('status', instance.status)
+        instance.save()
+        return instance

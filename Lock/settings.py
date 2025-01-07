@@ -27,7 +27,7 @@ SECRET_KEY = "django-insecure--1-7)i0w7z=e+cutya4ox*6^^5rufu++%y(89p0)*x4&(ze9+i
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
 
-ALLOWED_HOSTS = ['*']
+ALLOWED_HOSTS = ['127.0.0.1','localhost','192.168.1.2']
 
 
 # Application definition
@@ -126,7 +126,7 @@ REST_FRAMEWORK = {
 
 SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(minutes=15),
-    'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
+    'REFRESH_TOKEN_LIFETIME': timedelta(days=365),
 }
 
 
