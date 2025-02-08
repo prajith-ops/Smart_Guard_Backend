@@ -33,6 +33,12 @@ class AlertViewSet(viewsets.ModelViewSet):
     queryset=Alert.objects.all()
     serializer_class=AlertSerializer
 
+
+class LogViewSet(viewsets.ModelViewSet):
+    queryset=Log.objects.all()
+    serializer_class=LogSerializer
+
+
 class LoginView(APIView):
     def post(self, request):
         serializer = LoginSerializer(data=request.data)
@@ -45,6 +51,7 @@ class LoginView(APIView):
             }, status=status.HTTP_200_OK)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
     
+
 class SignUpView(APIView):
     def post(self, request):
         # Serialize the input data
@@ -64,6 +71,7 @@ class SignUpView(APIView):
 
         # Return validation errors if any
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+    
     
 class LockStatusUpdateView(APIView):
     """

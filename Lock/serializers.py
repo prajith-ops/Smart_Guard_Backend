@@ -34,6 +34,12 @@ class AlertSerializer(serializers.ModelSerializer):
         fields='__all__'
 
 
+class LogSerializer(serializers.ModelSerializer):
+    class Meta:
+        model=Log
+        fields='__all__'
+
+
 class LoginSerializer(serializers.Serializer):
     username = serializers.CharField()
     password = serializers.CharField(write_only=True)

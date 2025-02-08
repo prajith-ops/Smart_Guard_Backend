@@ -1,8 +1,6 @@
 from django.db import models
 from django.contrib.auth.models import User
 
-from django.db import models
-
 class Lock(models.Model):
     status_choices = (
         ('Locked', 'Locked'),
@@ -18,6 +16,7 @@ class Lock(models.Model):
         if not self.connection_id:
             self.connection_id = self.generate_unique_connection_id()
         super().save(*args, **kwargs)
+        Log.objects.create(event_type="lock_update", description=f"Lock '{self.name}' status updated to {self.status}", timestamp=self.last_updated)
 
     @staticmethod
     def generate_unique_connection_id():
@@ -35,16 +34,20 @@ class Lock(models.Model):
     
 
 class UserLockAccess(models.Model):
-    user=models.ForeignKey(User,on_delete=models.CASCADE)
-    lock=models.ForeignKey(Lock,on_delete=models.CASCADE)
-    access_granted=models.DateTimeField(auto_now_add=True)
+    user = models.ForeignKey(User, on_delete=models.CASCADE)
+    lock = models.ForeignKey(Lock, on_delete=models.CASCADE)
+    access_granted = models.DateTimeField(auto_now_add=True)
+
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        Log.objects.create(event_type="access_granted", description=f"User '{self.user.username}' granted access to lock '{self.lock.name}'", timestamp=self.access_granted)
 
     def __str__(self):
         return f"{self.user.id}:{self.user.username} -> {self.lock.id}:{self.lock.name}"
     
 
 class SensorData(models.Model):
-    lock=models.ForeignKey(Lock,on_delete=models.CASCADE)
+    lock = models.ForeignKey(Lock, on_delete=models.CASCADE)
     timestamp = models.DateTimeField(auto_now_add=True)
     
     # Accelerometer data
@@ -67,19 +70,55 @@ class SensorData(models.Model):
     # Device Tilted
     device_tilted = models.BooleanField(default=False)
 
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)  # Save the SensorData instance first
+        
+        # Create alerts if conditions are met
+        if self.vibration_detected:
+            alert = Alert.objects.create(
+                lock=self.lock,
+                alert_type="vibration",
+                alert_message="Vibration detected on the lock device!"
+            )
+            Log.objects.create(event_type="alert", description=f"Vibration alert for lock '{self.lock.name}'", timestamp=alert.detected_time)
+
+        if self.device_tilted:
+            alert = Alert.objects.create(
+                lock=self.lock,
+                alert_type="tilt",
+                alert_message="Device has been tilted beyond the threshold!"
+            )
+            Log.objects.create(event_type="alert", description=f"Tilt alert for lock '{self.lock.name}'", timestamp=alert.detected_time)
+
     def __str__(self):
         return f"{self.lock.id} at {self.timestamp}"
     
 
 class Alert(models.Model):
-    alert_type_choices=(
-        ('tamper','Tamper'),
-        ('vibration','Vibration'),
+    alert_type_choices = (
+        ('tilt', 'Tilt'),
+        ('vibration', 'Vibration'),
     )
 
-    lock=models.ForeignKey(Lock,on_delete=models.CASCADE)
-    alert_type=models.CharField(max_length=50,choices=alert_type_choices)
-    detected_time=models.DateTimeField(auto_now_add=True)
+    lock = models.ForeignKey(Lock, on_delete=models.CASCADE)
+    alert_type = models.CharField(max_length=50, choices=alert_type_choices)
+    alert_message = models.TextField()
+    detected_time = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
         return f"Alert {self.lock.id}:{self.lock.name} - {self.alert_type} at {self.detected_time}"
+
+
+class Log(models.Model):
+    event_type_choices = (
+        ('lock_update', 'Lock Update'),
+        ('access_granted', 'Access Granted'),
+        ('alert', 'Alert'),
+    )
+
+    event_type = models.CharField(max_length=50, choices=event_type_choices)
+    description = models.TextField()
+    timestamp = models.DateTimeField()
+
+    def __str__(self):
+        return f"{self.event_type} - {self.description} at {self.timestamp}"

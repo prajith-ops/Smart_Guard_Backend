@@ -29,6 +29,7 @@ router.register('lock',LockViewSet)
 router.register('Userlockaccess',UserLockAccessViewSet)
 router.register('sensordata',SensorDataViewSet)
 router.register('alert',AlertViewSet)
+router.register('log',LogViewSet)
 
 urlpatterns = [
     path("admin/", admin.site.urls),
