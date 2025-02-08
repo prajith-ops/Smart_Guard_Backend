@@ -9,42 +9,92 @@ class Lock(models.Model):
 
     name = models.CharField(max_length=50)
     status = models.CharField(max_length=6, choices=status_choices, default="Locked")
-    last_updated = models.DateTimeField(auto_now=True)
+    created_at = models.DateTimeField(auto_now_add=True)  # Tracks first creation time
+    last_updated = models.DateTimeField(auto_now=True)  # Tracks updates
     connection_id = models.PositiveIntegerField(unique=True, editable=False)
 
     def save(self, *args, **kwargs):
-        if not self.connection_id:
+        is_new = self.pk is None  # Check if this is a new Lock instance
+
+        if is_new:
             self.connection_id = self.generate_unique_connection_id()
-        super().save(*args, **kwargs)
-        Log.objects.create(event_type="lock_update", description=f"Lock '{self.name}' status updated to {self.status}", timestamp=self.last_updated)
+
+        else:
+            # Fetch the original lock before saving
+            original = Lock.objects.get(pk=self.pk)
+
+        super().save(*args, **kwargs)  # Save before logging
+
+        if is_new:
+            Log.objects.create(
+                lock=self,
+                event_type="lock_created",
+                description=f"Lock '{self.name}' was created with status '{self.status}'."
+            )
+        else:
+            if original.name != self.name:
+                Log.objects.create(
+                    lock=self,
+                    event_type="lock_updated",
+                    description=f"Lock name changed from '{original.name}' to '{self.name}'."
+                )
+
+            if original.status != self.status:
+                Log.objects.create(
+                    lock=self,
+                    event_type="lock_updated",
+                    description=f"Lock '{self.name}' status changed from '{original.status}' to '{self.status}'."
+                )
 
     @staticmethod
     def generate_unique_connection_id():
-        """
-        Generate a unique 8-digit connection ID.
-        """
+        """Generate a unique 8-digit connection ID."""
         last_lock = Lock.objects.order_by('id').last()
-        if last_lock:
-            return last_lock.connection_id + 1
-        else:
-            return 10000000  # Start from 8 digits
+        return (last_lock.connection_id + 1) if last_lock else 10000000  # Start from 8 digits
+
+    def delete(self, *args, **kwargs):
+        Log.objects.create(
+            lock=self,
+            event_type="lock_deleted",
+            description=f"Lock '{self.name}' was deleted."
+        )
+        super().delete(*args, **kwargs)
 
     def __str__(self):
         return f"{self.id} -> {self.name}"
-    
 
 class UserLockAccess(models.Model):
     user = models.ForeignKey(User, on_delete=models.CASCADE)
     lock = models.ForeignKey(Lock, on_delete=models.CASCADE)
     access_granted = models.DateTimeField(auto_now_add=True)
 
+    class Meta:
+        unique_together = ('user', 'lock')  # Ensure uniqueness
+
     def save(self, *args, **kwargs):
+        if self.pk:  # If the object already exists, prevent modification
+            raise ValueError("UserLockAccess entries cannot be modified after creation. Delete and recreate if needed.")
+
         super().save(*args, **kwargs)
-        Log.objects.create(event_type="access_granted", description=f"User '{self.user.username}' granted access to lock '{self.lock.name}'", timestamp=self.access_granted)
+
+        # Log access granted
+        Log.objects.create(
+            lock=self.lock,
+            event_type="access_granted",
+            description=f"Access granted to user '{self.user.username}' for lock '{self.lock.name}'."
+        )
+
+    def delete(self, *args, **kwargs):
+        # Log access removal before deleting
+        Log.objects.create(
+            lock=self.lock,
+            event_type="access_revoked",
+            description=f"Access for user '{self.user.username}' to lock '{self.lock.name}' was revoked."
+        )
+        super().delete(*args, **kwargs)
 
     def __str__(self):
         return f"{self.user.id}:{self.user.username} -> {self.lock.id}:{self.lock.name}"
-    
 
 class SensorData(models.Model):
     lock = models.ForeignKey(Lock, on_delete=models.CASCADE)
@@ -80,7 +130,11 @@ class SensorData(models.Model):
                 alert_type="vibration",
                 alert_message="Vibration detected on the lock device!"
             )
-            Log.objects.create(event_type="alert", description=f"Vibration alert for lock '{self.lock.name}'", timestamp=alert.detected_time)
+            Log.objects.create(
+                lock=self.lock,
+                event_type="alert",
+                description=f"Vibration Alert: {alert.alert_message}"
+            )
 
         if self.device_tilted:
             alert = Alert.objects.create(
@@ -88,11 +142,14 @@ class SensorData(models.Model):
                 alert_type="tilt",
                 alert_message="Device has been tilted beyond the threshold!"
             )
-            Log.objects.create(event_type="alert", description=f"Tilt alert for lock '{self.lock.name}'", timestamp=alert.detected_time)
+            Log.objects.create(
+                lock=self.lock,
+                event_type="alert",
+                description=f"Tilt Alert: {alert.alert_message}"
+            )
 
     def __str__(self):
         return f"{self.lock.id} at {self.timestamp}"
-    
 
 class Alert(models.Model):
     alert_type_choices = (
@@ -108,17 +165,20 @@ class Alert(models.Model):
     def __str__(self):
         return f"Alert {self.lock.id}:{self.lock.name} - {self.alert_type} at {self.detected_time}"
 
-
 class Log(models.Model):
     event_type_choices = (
-        ('lock_update', 'Lock Update'),
+        ('lock_created', 'Lock Created'),
+        ('lock_updated', 'Lock Updated'),
+        ('lock_deleted', 'Lock Deleted'),
         ('access_granted', 'Access Granted'),
+        ('access_revoked', 'Access Revoked'),
         ('alert', 'Alert'),
     )
 
+    lock = models.ForeignKey(Lock, on_delete=models.CASCADE)
     event_type = models.CharField(max_length=50, choices=event_type_choices)
     description = models.TextField()
-    timestamp = models.DateTimeField()
+    timestamp = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
         return f"{self.event_type} - {self.description} at {self.timestamp}"
