@@ -1,5 +1,8 @@
+import random
 from django.db import models
+from django.core.exceptions import ValidationError
 from django.contrib.auth.models import User
+
 
 class Lock(models.Model):
     status_choices = (
@@ -19,9 +22,7 @@ class Lock(models.Model):
         if is_new:
             self.connection_id = self.generate_unique_connection_id()
 
-        else:
-            # Fetch the original lock before saving
-            original = Lock.objects.get(pk=self.pk)
+        original = Lock.objects.filter(pk=self.pk).first() if not is_new else None
 
         super().save(*args, **kwargs)  # Save before logging
 
@@ -32,14 +33,14 @@ class Lock(models.Model):
                 description=f"Lock '{self.name}' was created with status '{self.status}'."
             )
         else:
-            if original.name != self.name:
+            if original and original.name != self.name:
                 Log.objects.create(
                     lock=self,
                     event_type="lock_updated",
                     description=f"Lock name changed from '{original.name}' to '{self.name}'."
                 )
 
-            if original.status != self.status:
+            if original and original.status != self.status:
                 Log.objects.create(
                     lock=self,
                     event_type="lock_updated",
@@ -49,8 +50,10 @@ class Lock(models.Model):
     @staticmethod
     def generate_unique_connection_id():
         """Generate a unique 8-digit connection ID."""
-        last_lock = Lock.objects.order_by('id').last()
-        return (last_lock.connection_id + 1) if last_lock else 10000000  # Start from 8 digits
+        while True:
+            connection_id = random.randint(10000000, 99999999)  # 8-digit number
+            if not Lock.objects.filter(connection_id=connection_id).exists():
+                return connection_id
 
     def delete(self, *args, **kwargs):
         Log.objects.create(
@@ -63,6 +66,7 @@ class Lock(models.Model):
     def __str__(self):
         return f"{self.id} -> {self.name}"
 
+
 class UserLockAccess(models.Model):
     user = models.ForeignKey(User, on_delete=models.CASCADE)
     lock = models.ForeignKey(Lock, on_delete=models.CASCADE)
@@ -71,10 +75,12 @@ class UserLockAccess(models.Model):
     class Meta:
         unique_together = ('user', 'lock')  # Ensure uniqueness
 
-    def save(self, *args, **kwargs):
+    def clean(self):
         if self.pk:  # If the object already exists, prevent modification
-            raise ValueError("UserLockAccess entries cannot be modified after creation. Delete and recreate if needed.")
+            raise ValidationError("UserLockAccess entries cannot be modified after creation. Delete and recreate if needed.")
 
+    def save(self, *args, **kwargs):
+        self.full_clean()  # Ensures validation is enforced
         super().save(*args, **kwargs)
 
         # Log access granted
@@ -96,45 +102,43 @@ class UserLockAccess(models.Model):
     def __str__(self):
         return f"{self.user.id}:{self.user.username} -> {self.lock.id}:{self.lock.name}"
 
+
 class SensorData(models.Model):
     lock = models.ForeignKey(Lock, on_delete=models.CASCADE)
     timestamp = models.DateTimeField(auto_now_add=True)
-    
+
     # Accelerometer data
     accel_x = models.FloatField()
     accel_y = models.FloatField()
     accel_z = models.FloatField()
-    
+
     # Gyroscope data
     gyro_x = models.FloatField()
     gyro_y = models.FloatField()
     gyro_z = models.FloatField()
-    
+
     # Tilt angles
     roll = models.FloatField()
     pitch = models.FloatField()
-    
+
     # Vibration detection
     vibration_detected = models.BooleanField(default=False)
-    
+
     # Device Tilted
     device_tilted = models.BooleanField(default=False)
 
     def save(self, *args, **kwargs):
         super().save(*args, **kwargs)  # Save the SensorData instance first
-        
+
         # Create alerts if conditions are met
+        alerts = []
         if self.vibration_detected:
             alert = Alert.objects.create(
                 lock=self.lock,
                 alert_type="vibration",
                 alert_message="Vibration detected on the lock device!"
             )
-            Log.objects.create(
-                lock=self.lock,
-                event_type="alert",
-                description=f"Vibration Alert: {alert.alert_message}"
-            )
+            alerts.append(alert.alert_message)
 
         if self.device_tilted:
             alert = Alert.objects.create(
@@ -142,14 +146,18 @@ class SensorData(models.Model):
                 alert_type="tilt",
                 alert_message="Device has been tilted beyond the threshold!"
             )
+            alerts.append(alert.alert_message)
+
+        if alerts:
             Log.objects.create(
                 lock=self.lock,
                 event_type="alert",
-                description=f"Tilt Alert: {alert.alert_message}"
+                description=" | ".join(alerts)
             )
 
     def __str__(self):
         return f"{self.lock.id} at {self.timestamp}"
+
 
 class Alert(models.Model):
     alert_type_choices = (
@@ -164,6 +172,7 @@ class Alert(models.Model):
 
     def __str__(self):
         return f"Alert {self.lock.id}:{self.lock.name} - {self.alert_type} at {self.detected_time}"
+
 
 class Log(models.Model):
     event_type_choices = (
