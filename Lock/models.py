@@ -45,11 +45,27 @@ class UserLockAccess(models.Model):
 
 class SensorData(models.Model):
     lock=models.ForeignKey(Lock,on_delete=models.CASCADE)
-    motion=models.FloatField()
-    vibration=models.FloatField()
-    tampering = models.BooleanField(default=False)
-    timestamp=models.DateTimeField(auto_now_add=True)
-
+    timestamp = models.DateTimeField(auto_now_add=True)
+    
+    # Accelerometer data
+    accel_x = models.FloatField()
+    accel_y = models.FloatField()
+    accel_z = models.FloatField()
+    
+    # Gyroscope data
+    gyro_x = models.FloatField()
+    gyro_y = models.FloatField()
+    gyro_z = models.FloatField()
+    
+    # Tilt angles
+    roll = models.FloatField()
+    pitch = models.FloatField()
+    
+    # Vibration detection
+    vibration_detected = models.BooleanField(default=False)
+    
+    # Device Tilted
+    device_tilted = models.BooleanField(default=False)
 
     def __str__(self):
         return f"{self.lock.id} at {self.timestamp}"
