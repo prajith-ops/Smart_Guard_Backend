@@ -30,6 +30,12 @@ DEBUG = True
 
 ALLOWED_HOSTS = ['127.0.0.1','localhost','192.168.1.5']
 
+EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+EMAIL_HOST = 'smtp.hostinger.com'
+EMAIL_PORT = '587'
+EMAIL_HOST_USER = 'rasp@smartguard.space'
+EMAIL_HOST_PASSWORD = 'Rasp@123'
+EMAIL_USE_TLS = True
 
 # Application definition
 

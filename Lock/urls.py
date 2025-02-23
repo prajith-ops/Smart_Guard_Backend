@@ -26,7 +26,7 @@ from .views import *
 router=routers.DefaultRouter()
 router.register('user',UserViewSet)
 router.register('lock',LockViewSet)
-router.register('Userlockaccess',UserLockAccessViewSet)
+router.register('userlockaccess',UserLockAccessViewSet)
 router.register('sensordata',SensorDataViewSet)
 router.register('alert',AlertViewSet)
 router.register('log',LogViewSet)
@@ -36,7 +36,7 @@ urlpatterns = [
     path('api/',include(router.urls)),
     path('api/login/', LoginView.as_view(), name='login'),
     path('api/signup/', SignUpView.as_view(), name='signup'),
-    path('api/lock/lockstatusupdate/', LockStatusUpdateView.as_view(), name='lockstatusupdate'),
+    path('api/lock/lockstatusupdate', LockStatusUpdateView.as_view(), name='lockstatusupdate'),
     path('__debug__/',include('debug_toolbar.urls')),
 ]
 

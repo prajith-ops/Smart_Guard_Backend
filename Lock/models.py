@@ -2,6 +2,7 @@ import random
 from django.db import models
 from django.core.exceptions import ValidationError
 from django.contrib.auth.models import User
+import uuid
 
 
 class Lock(models.Model):
@@ -10,19 +11,16 @@ class Lock(models.Model):
         ('Open', 'Open')
     )
 
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     name = models.CharField(max_length=50)
     status = models.CharField(max_length=6, choices=status_choices, default="Locked")
     created_at = models.DateTimeField(auto_now_add=True)  # Tracks first creation time
     last_updated = models.DateTimeField(auto_now=True)  # Tracks updates
-    connection_id = models.PositiveIntegerField(unique=True, editable=False)
 
     def save(self, *args, **kwargs):
-        is_new = self.pk is None  # Check if this is a new Lock instance
+        is_new = self._state.adding  # True if it's a new instance
 
-        if is_new:
-            self.connection_id = self.generate_unique_connection_id()
-
-        original = Lock.objects.filter(pk=self.pk).first() if not is_new else None
+        original = None if is_new else Lock.objects.filter(pk=self.pk).first()
 
         super().save(*args, **kwargs)  # Save before logging
 
@@ -47,37 +45,27 @@ class Lock(models.Model):
                     description=f"Lock '{self.name}' status changed from '{original.status}' to '{self.status}'."
                 )
 
-    @staticmethod
-    def generate_unique_connection_id():
-        """Generate a unique 8-digit connection ID."""
-        while True:
-            connection_id = random.randint(10000000, 99999999)  # 8-digit number
-            if not Lock.objects.filter(connection_id=connection_id).exists():
-                return connection_id
-
-    def delete(self, *args, **kwargs):
-        Log.objects.create(
-            lock=self,
-            event_type="lock_deleted",
-            description=f"Lock '{self.name}' was deleted."
-        )
-        super().delete(*args, **kwargs)
+    class Meta:
+        ordering = ['-created_at']
 
     def __str__(self):
         return f"{self.id} -> {self.name}"
 
 
 class UserLockAccess(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     user = models.ForeignKey(User, on_delete=models.CASCADE)
     lock = models.ForeignKey(Lock, on_delete=models.CASCADE)
     access_granted = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         unique_together = ('user', 'lock')  # Ensure uniqueness
+        ordering = ['-access_granted']
 
     def clean(self):
-        if self.pk:  # If the object already exists, prevent modification
+        if self.pk and UserLockAccess.objects.filter(pk=self.pk).exists():
             raise ValidationError("UserLockAccess entries cannot be modified after creation. Delete and recreate if needed.")
+
 
     def save(self, *args, **kwargs):
         self.full_clean()  # Ensures validation is enforced
@@ -98,12 +86,13 @@ class UserLockAccess(models.Model):
             description=f"Access for user '{self.user.username}' to lock '{self.lock.name}' was revoked."
         )
         super().delete(*args, **kwargs)
-
+        
     def __str__(self):
         return f"{self.user.id}:{self.user.username} -> {self.lock.id}:{self.lock.name}"
 
 
 class SensorData(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     lock = models.ForeignKey(Lock, on_delete=models.CASCADE)
     timestamp = models.DateTimeField(auto_now_add=True)
 
@@ -131,35 +120,45 @@ class SensorData(models.Model):
         super().save(*args, **kwargs)  # Save the SensorData instance first
 
         # Create alerts if conditions are met
-        alerts = []
         if self.vibration_detected:
+            alert_message="Vibration detected on the lock device!"
+
             alert = Alert.objects.create(
                 lock=self.lock,
                 alert_type="vibration",
-                alert_message="Vibration detected on the lock device!"
+                alert_message=alert_message
             )
-            alerts.append(alert.alert_message)
 
-        if self.device_tilted:
-            alert = Alert.objects.create(
-                lock=self.lock,
-                alert_type="tilt",
-                alert_message="Device has been tilted beyond the threshold!"
-            )
-            alerts.append(alert.alert_message)
-
-        if alerts:
             Log.objects.create(
                 lock=self.lock,
                 event_type="alert",
-                description=" | ".join(alerts)
+                description= alert_message
             )
+
+        if self.device_tilted:
+            alert_message="Device has been tilted beyond the threshold!"
+
+            alert = Alert.objects.create(
+                lock=self.lock,
+                alert_type="tilt",
+                alert_message=alert_message
+            )
+
+            Log.objects.create(
+                lock=self.lock,
+                event_type="alert",
+                description= alert_message
+            )
+
+    class Meta:
+        ordering = ['-timestamp']
 
     def __str__(self):
         return f"{self.lock.id} at {self.timestamp}"
 
 
 class Alert(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     alert_type_choices = (
         ('tilt', 'Tilt'),
         ('vibration', 'Vibration'),
@@ -170,15 +169,18 @@ class Alert(models.Model):
     alert_message = models.TextField()
     detected_time = models.DateTimeField(auto_now_add=True)
 
+    class Meta:
+        ordering = ['-detected_time']
+
     def __str__(self):
         return f"Alert {self.lock.id}:{self.lock.name} - {self.alert_type} at {self.detected_time}"
 
 
 class Log(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     event_type_choices = (
         ('lock_created', 'Lock Created'),
         ('lock_updated', 'Lock Updated'),
-        ('lock_deleted', 'Lock Deleted'),
         ('access_granted', 'Access Granted'),
         ('access_revoked', 'Access Revoked'),
         ('alert', 'Alert'),
@@ -188,6 +190,9 @@ class Log(models.Model):
     event_type = models.CharField(max_length=50, choices=event_type_choices)
     description = models.TextField()
     timestamp = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-timestamp']
 
     def __str__(self):
         return f"{self.event_type} - {self.description} at {self.timestamp}"

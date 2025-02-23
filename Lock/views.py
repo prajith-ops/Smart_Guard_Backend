@@ -5,6 +5,11 @@ from rest_framework.response import Response
 from django.contrib.auth import login
 from django.contrib.auth.models import User
 from django.shortcuts import get_object_or_404
+from django.core.mail import send_mail
+from django.utils.timezone import now, timedelta
+from django.db.models.signals import post_save
+from django.dispatch import receiver
+from django.shortcuts import redirect
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from .serializers import *
@@ -91,3 +96,27 @@ class LockStatusUpdateView(APIView):
             serializer.save()
             return Response({'message': 'Lock status updated successfully.', 'data': serializer.data}, status=status.HTTP_200_OK)
         return Response({'errors': serializer.errors}, status=status.HTTP_400_BAD_REQUEST)
+    
+
+def send_alert_email(lock):
+    """Send an email notification to all users with access to the lock if frequent alerts are detected."""
+    time_threshold = now() - timedelta(minutes=1)  # Define time window
+    alert_count = Alert.objects.filter(lock=lock, detected_time__gte=time_threshold).count()
+    
+    if alert_count >= 1:  # Threshold for frequent alerts
+        users = UserLockAccess.objects.filter(lock=lock).values_list('user__email', flat=True)
+        recipient_list = list(users)
+        
+        if recipient_list:
+            send_mail(
+                subject=f"Frequent Alerts for Lock: {lock.name}",
+                message=f"There have been {alert_count} alerts triggered for lock '{lock.name}' in the past 10 minutes. Please check immediately.",
+                from_email="rasp@smartguard.space",
+                recipient_list=recipient_list,
+                fail_silently=False,
+            )
+
+@receiver(post_save, sender=Alert)
+def check_frequent_alerts(sender, instance, **kwargs):
+    """Check for frequent alerts and notify users via email when an alert is created."""
+    send_alert_email(instance.lock)
