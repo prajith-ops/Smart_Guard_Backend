@@ -28,7 +28,7 @@ SECRET_KEY = "django-insecure--1-7)i0w7z=e+cutya4ox*6^^5rufu++%y(89p0)*x4&(ze9+i
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
 
-ALLOWED_HOSTS = ['127.0.0.1','localhost','192.168.1.5']
+ALLOWED_HOSTS = ['127.0.0.1','localhost']
 
 EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
 EMAIL_HOST = 'smtp.hostinger.com'
@@ -89,6 +89,15 @@ WSGI_APPLICATION = "Lock.wsgi.application"
 INTERNAL_IPS=[
     "127.0.0.1",
 ]
+
+# settings.py
+CORS_ALLOWED_ORIGINS = [
+    "https://domain.me",  # Allow HTTPS version of your site
+]
+CSRF_TRUSTED_ORIGINS = [
+    "https://domain.me",  # Trust HTTPS version to avoid CSRF issues
+]
+
 
 
 # Database

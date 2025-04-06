@@ -10,6 +10,7 @@ from django.utils.timezone import now, timedelta
 from django.db.models.signals import post_save
 from django.dispatch import receiver
 from django.shortcuts import redirect
+from django.core.cache import cache
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from .serializers import *
@@ -99,24 +100,44 @@ class LockStatusUpdateView(APIView):
     
 
 def send_alert_email(lock):
-    """Send an email notification to all users with access to the lock if frequent alerts are detected."""
-    time_threshold = now() - timedelta(minutes=1)  # Define time window
+    """Send an email notification if not already sent in the past minute."""
+    time_threshold = now() - timedelta(minutes=1)
     alert_count = Alert.objects.filter(lock=lock, detected_time__gte=time_threshold).count()
-    
-    if alert_count >= 1:  # Threshold for frequent alerts
+
+    if alert_count >= 1:
+        cache_key = f"alert_email_sent_lock_{lock.id}"
+        recently_sent = cache.get(cache_key)
+
+        if recently_sent:
+            # Skip sending email - already sent recently
+            return
+
+        # Proceed to send email
         users = UserLockAccess.objects.filter(lock=lock).values_list('user__email', flat=True)
         recipient_list = list(users)
-        
+
         if recipient_list:
             send_mail(
-                subject=f"Frequent Alerts for Lock: {lock.name}",
-                message=f"There have been {alert_count} alerts triggered for lock '{lock.name}' in the past 10 minutes. Please check immediately.",
+                subject=f"🚨 Frequent Alerts for Lock: {lock.name}",
+                message= (
+                        f"🚨 *Security Alert Notification*\n\n"
+                        f"A total of {alert_count} alert(s) have been triggered for the lock **'{lock.name}'** "
+                        f"in the past minute.\n\n"
+                        f"Please review the system status and take necessary actions if required.\n\n"
+                        f"📍 Lock ID: {lock.id}\n"
+                        f"📍 Lock Name: {lock.name}\n"
+                        f"⏱️ Time: {now().strftime('%Y-%m-%d %H:%M:%S')}\n"
+                        f"Stay safe,\nSmartGuard System"
+                    ),
                 from_email="rasp@smartguard.space",
                 recipient_list=recipient_list,
                 fail_silently=False,
             )
 
+            # Set cache to prevent sending another email for the next minute
+            cache.set(cache_key, True, timeout=60)  # 60 seconds
+
 @receiver(post_save, sender=Alert)
 def check_frequent_alerts(sender, instance, **kwargs):
-    """Check for frequent alerts and notify users via email when an alert is created."""
+    """Trigger check on alert creation to see if email should be sent."""
     send_alert_email(instance.lock)
