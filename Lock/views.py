@@ -6,7 +6,7 @@ from django.contrib.auth import login
 from django.contrib.auth.models import User
 from django.shortcuts import get_object_or_404
 from django.core.mail import send_mail
-from django.utils.timezone import now, timedelta
+from django.utils.timezone import now, timedelta, localtime
 from django.db.models.signals import post_save
 from django.dispatch import receiver
 from django.shortcuts import redirect
@@ -126,7 +126,7 @@ def send_alert_email(lock):
                         f"Please review the system status and take necessary actions if required.\n\n"
                         f"📍 Lock ID: {lock.id}\n"
                         f"📍 Lock Name: {lock.name}\n"
-                        f"⏱️ Time: {now().strftime('%Y-%m-%d %H:%M:%S')}\n"
+                        f"⏱️ Time: {localtime(now()).strftime('%Y-%m-%d %H:%M:%S')} IST\n"
                         f"Stay safe,\nSmartGuard System"
                     ),
                 from_email="rasp@smartguard.space",
